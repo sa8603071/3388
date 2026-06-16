@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學校教師聚餐 - 雲端即時連線搶桌系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen font-sans flex flex-col justify-between">
+
+    <div>
+        <header class="bg-teal-600 text-white shadow-md py-6 px-4 text-center">
+            <h1 class="text-3xl font-extrabold tracking-wide">🍽️ 教職員聚餐座位登記系統 (雲端即時版)</h1>
+            <p class="text-teal-100 mt-2 text-sm">全校同步連線 · 智慧防呆拆分 · 管理員權限控管</p>
+        </header>
+
+        <main class="max-w-7xl mx-auto px-4 py-8">
+            
+            <div id="loading-spinner" class="text-center py-12">
+                <p class="text-teal-600 font-bold animate-pulse text-lg">正在連線至雲端資料庫，請稍候...</p>
+            </div>
+
+            <section id="login-section" class="hidden bg-white rounded-2xl shadow-sm p-6 max-w-lg mx-auto mb-8 border border-slate-100">
+                <h2 class="text-xl font-bold mb-3 text-teal-700 flex items-center gap-2">
+                    <span>📝</span> 第一步：請輸入本次要登記的姓名
+                </h2>
+                <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+                    輸入多人時，名字之間可以用任何符號隔開！<br>
+                    例如：<code class="bg-slate-100 px-1 py-0.5 rounded text-teal-600 font-mono">王小明+李大同*張美麗.陳阿華</code>
+                </p>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-600 mb-1">登記姓名</label>
+                        <textarea id="teacher-names" rows="3" placeholder="請輸入姓名，可用 + - * . / ， 、 或空白隔開" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+                    </div>
+                    <div id="name-count-preview" class="text-sm font-medium text-teal-600 hidden bg-teal-50 p-2.5 rounded-lg border border-teal-100"></div>
+                    <button onclick="startRegistration()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-medium py-2.5 px-4 rounded-lg transition duration-200 shadow-sm">
+                        進入選位看板
+                    </button>
+                </div>
+            </section>
+
+            <section id="table-section" class="hidden space-y-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-teal-50 rounded-xl p-4 border border-teal-100 gap-3">
+                    <div>
+                        <p class="text-sm text-teal-700">準備登記的名單（共 <span id="current-count" class="font-bold text-base">0</span> 人）：</p>
+                        <div class="flex flex-wrap gap-1 mt-1" id="current-user-display"></div>
+                    </div>
+                    <button onclick="backToLogin()" class="text-xs bg-white text-slate-600 hover:bg-slate-100 font-medium py-2 px-3 rounded-lg border border-slate-200 transition shrink-0">
+                        修改名單 / 更換登記人
+                    </button>
+                </div>
+
+                <h2 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                    <span>🎯</span> 第二步：請選擇桌次
+                </h2>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" id="tables-container">
+                    </div>
+            </section>
+
+        </main>
+    </div>
+
+    <footer class="bg-slate-900 text-slate-100 mt-20 border-t border-slate-800 py-10 px-4">
+        <div class="max-w-6xl mx-auto space-y-6">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b border-slate-800 pb-4 gap-4">
+                <div>
+                    <h2 class="text-xl font-bold text-teal-400 flex items-center gap-2">
+                        <span>📊</span> 學校管理員專區：即時統計總表
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">此區塊同步雲端。清除資料功能已鎖定管理員身分驗證。</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="copyToExcel()" class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-medium py-2 px-3 rounded-lg transition shadow-sm flex items-center gap-1">
+                        📋 複製總表資料 (可直接貼上 Excel)
+                    </button>
+                    <button onclick="resetAllDataWithAuth()" class="bg-rose-900/60 hover:bg-rose-900 text-rose-200 text-xs font-medium py-2 px-3 rounded-lg border border-rose-800 transition">
+                        🔒 管理員清空紀錄
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
+                <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-800">
+                    <p class="text-xs text-slate-400">總桌數</p>
+                    <p class="text-xl font-bold text-slate-200 mt-1" id="stat-total-tables">0</p>
+                </div>
+                <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-800">
+                    <p class="text-xs text-slate-400">總提供座位</p>
+                    <p class="text-xl font-bold text-slate-200 mt-1" id="stat-total-seats">0</p>
+                </div>
+                <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-800">
+                    <p class="text-xs text-slate-400">已登記人數</p>
+                    <p class="text-xl font-bold text-teal-400 mt-1" id="stat-booked-seats">0</p>
+                </div>
+                <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-800">
+                    <p class="text-xs text-slate-400">剩餘空位</p>
+                    <p class="text-xl font-bold text-amber-400 mt-1" id="stat-remain-seats">0</p>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+                <table class="w-full text-left text-sm text-slate-300">
+                    <thead class="bg-slate-800 text-xs uppercase text-slate-400">
+                        <tr>
+                            <th class="px-4 py-3">桌號</th>
+                            <th class="px-4 py-3">最大人數</th>
+                            <th class="px-4 py-3">已坐人數</th>
+                            <th class="px-4 py-3">空位數</th>
+                            <th class="px-4 py-3">這一桌的老師名單</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-table-body" class="divide-y divide-slate-900"></tbody>
+                </table>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // 【請記得在此處貼上您自己的 Firebase 連線金鑰】
+        const firebaseConfig = {
+            apiKey: "AIzaSyCM8SXAbfJg38KhdjY2lsP6VfTdTMfvJJs",                
+            databaseURL: "https://project-4451373431927813415-default-rtdb.firebaseio.com/"       
+        };
+
+        // 【管理員安全帳密設定】
+        const ADMIN_EMAIL = "t0301@dgejh.ntpc.edu.tw"; // 👈 指定您的管理者信箱
+        const ADMIN_PASSWORD = "iv54875487";          // 👈 預設密碼，您可以在引號內隨意修改
+
+        // 初始化 Firebase
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        const INITIAL_TABLES = [
+            { id: "B17", max: 4 }, { id: "B18", max: 4 }, { id: "B19", max: 4 }, { id: "B26", max: 4 },
+            { id: "B27", max: 6 }, { id: "B28", max: 6 }, { id: "B29", max: 6 },
+            { id: "B32", max: 6 }, { id: "B33", max: 6 }, { id: "B35", max: 6 }, { id: "B36", max: 6 }, 
+            { id: "B37", max: 6 }, { id: "B38", max: 6 }, { id: "B39", max: 6 },
+            { id: "B52", max: 4 }, { id: "B53", max: 4 }, { id: "B55", max: 4 }, { id: "B56", max: 4 }, 
+            { id: "B57", max: 4 }, { id: "B58", max: 4 }, { id: "B59", max: 4 },
+            { id: "B20", max: 2 }, { id: "B30", max: 4 }, { id: "B50", max: 4 }, 
+            { id: "B60", max: 2 }, { id: "B70", max: 2 }, { id: "B80", max: 2 }
+        ];
+
+        let tablesData = [];
+        let currentGroup = []; 
+
+        database.ref('dinner_tables').on('value', (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                tablesData = Object.keys(data).map(key => data[key]);
+            } else {
+                tablesData = INITIAL_TABLES.map(t => ({ ...t, attendees: [] }));
+                database.ref('dinner_tables').set(tablesData);
+            }
+            
+            document.getElementById('loading-spinner').classList.add('hidden');
+            if(document.getElementById('table-section').classList.contains('hidden') === false) {
+                renderTables();
+            } else {
+                document.getElementById('login-section').classList.remove('hidden');
+            }
+            updateAdminDashboard();
+        });
+
+        function parseNames(text) {
+            if (!text) return [];
+            let cleanText = text.replace(/[+\-*./，、\s\n\t]/g, ' ');
+            return cleanText.split(' ').map(n => n.trim()).filter(n => n.length > 0);
+        }
+
+        document.getElementById('teacher-names').addEventListener('input', function() {
+            const names = parseNames(this.value);
+            const preview = document.getElementById('name-count-preview');
+            if (names.length > 0) {
+                preview.innerHTML = `💡 偵測到 <span class="text-lg font-bold">${names.length}</span> 位老師：<br><span class="text-slate-600">${names.join(' 、 ')}</span>`;
+                preview.classList.remove('hidden');
+            } else {
+                preview.classList.add('hidden');
+            }
+        });
+
+        function startRegistration() {
+            const rawText = document.getElementById('teacher-names').value;
+            currentGroup = parseNames(rawText);
+
+            if (currentGroup.length === 0) {
+                alert("請至少輸入一個姓名才能進行選位喔！");
+                return;
+            }
+
+            document.getElementById('login-section').classList.add('hidden');
+            document.getElementById('table-section').classList.remove('hidden');
+            
+            document.getElementById('current-count').innerText = currentGroup.length;
+            const displayArea = document.getElementById('current-user-display');
+            displayArea.innerHTML = currentGroup.map(name => 
+                `<span class="bg-teal-600 text-white text-xs px-2 py-0.5 rounded shadow-sm">${name}</span>`
+            ).join('');
+
+            renderTables();
+        }
+
+        function backToLogin() {
+            document.getElementById('login-section').classList.remove('hidden');
+            document.getElementById('table-section').classList.add('hidden');
+        }
+
+        function renderTables() {
+            const container = document.getElementById('tables-container');
+            container.innerHTML = '';
+
+            tablesData.forEach((table, index) => {
+                if (!table.attendees) table.attendees = [];
+                
+                const currentCount = table.attendees.length;
+                const remaining = table.max - currentCount;
+                const isFull = currentCount >= table.max;
+                const isEnoughSpace = remaining >= currentGroup.length;
+
+                let attendeesHTML = table.attendees.map(name => 
+                    `<span class="inline-block bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded border border-slate-200">${name}</span>`
+                ).join(' ');
+
+                if (currentCount === 0) {
+                    attendeesHTML = `<span class="text-xs text-slate-400 italic">目前空無一人</span>`;
+                }
+
+                let buttonHTML = '';
+                if (isFull) {
+                    buttonHTML = `<button class="w-full bg-slate-200 text-slate-400 text-sm font-medium py-1.5 rounded-lg cursor-not-allowed" disabled>❌ 已額滿</button>`;
+                } else if (!isEnoughSpace) {
+                    buttonHTML = `<button class="w-full bg-amber-50 text-amber-600 text-xs font-medium py-1.5 rounded-lg border border-amber-200 cursor-not-allowed" disabled>座位不足（剩 ${remaining} / 需 ${currentGroup.length}）</button>`;
+                } else {
+                    buttonHTML = `<button onclick="bookTable(${index})" class="w-full bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium py-1.5 rounded-lg transition duration-150 shadow-sm">⚡ 登記 ${currentGroup.length} 位</button>`;
+                }
+
+                const card = document.createElement('div');
+                card.className = `bg-white border ${isFull ? 'border-slate-200 bg-slate-50/50' : 'border-slate-100'} rounded-xl p-4 shadow-sm flex flex-col justify-between transition hover:shadow-md`;
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <h3 class="text-lg font-bold text-slate-700">桌號：${table.id}</h3>
+                            <span class="px-2 py-0.5 text-xs font-bold rounded ${isFull ? 'bg-rose-100 text-rose-700' : 'bg-teal-100 text-teal-700'}">
+                                ${isFull ? '額滿' : `剩 ${remaining} 位`}
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-400 mb-2">上限人數：${table.max} 人</p>
+                        <div class="w-full bg-slate-100 h-1.5 rounded-full mb-3 overflow-hidden">
+                            <div class="bg-teal-500 h-full transition-all duration-300" style="width: ${(currentCount / table.max) * 100}%"></div>
+                        </div>
+                        <p class="text-[11px] text-slate-400 font-bold uppercase mb-1.5 tracking-wider">已登記名單：</p>
+                        <div class="flex flex-wrap gap-1 mb-4 min-h-[32px]">${attendeesHTML}</div>
+                    </div>
+                    <div>${buttonHTML}</div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function bookTable(tableIndex) {
+            const tableRef = database.ref(`dinner_tables/${tableIndex}`);
+            
+            tableRef.transaction((table) => {
+                if (table) {
+                    if (!table.attendees) table.attendees = [];
+                    const remaining = table.max - table.attendees.length;
+                    if (currentGroup.length <= remaining) {
+                        table.attendees.push(...currentGroup);
+                        return table; 
+                    }
+                }
+                return; 
+            }, (error, committed, snapshot) => {
+                if (committed) {
+                    alert(`🎉 成功！已將 ${currentGroup.join('、')} 雲端同步登記成功！`);
+                    document.getElementById('teacher-names').value = '';
+                    document.getElementById('name-count-preview').classList.add('hidden');
+                    backToLogin();
+                } else {
+                    alert("❌ 搶位失敗！這張桌子剛才被搶先一步佔走或名額不足了，請選擇其他桌次！");
+                }
+            });
+        }
+
+        function updateAdminDashboard() {
+            let totalTables = tablesData.length;
+            let totalSeats = 0;
+            let bookedSeats = 0;
+            
+            const tbody = document.getElementById('admin-table-body');
+            tbody.innerHTML = '';
+
+            tablesData.forEach(table => {
+                if (!table.attendees) table.attendees = [];
+                totalSeats += table.max;
+                bookedSeats += table.attendees.length;
+                const remaining = table.max - table.attendees.length;
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-900/60 transition";
+                tr.innerHTML = `
+                    <td class="px-4 py-3 font-bold text-teal-400">${table.id}</td>
+                    <td class="px-4 py-3 text-slate-400">${table.max} 人</td>
+                    <td class="px-4 py-3 ${table.attendees.length > 0 ? 'text-emerald-400 font-medium' : 'text-slate-500'}">${table.attendees.length} 人</td>
+                    <td class="px-4 py-3 ${remaining === 0 ? 'text-rose-500' : 'text-slate-400'}">${remaining}</td>
+                    <td class="px-4 py-3 text-xs text-slate-300 max-w-xs truncate">${table.attendees.length > 0 ? table.attendees.join('、') : '<span class="text-slate-600 italic">無</span>'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById('stat-total-tables').innerText = totalTables;
+            document.getElementById('stat-total-seats').innerText = totalSeats;
+            document.getElementById('stat-booked-seats').innerText = bookedSeats;
+            document.getElementById('stat-remain-seats').innerText = totalSeats - bookedSeats;
+        }
+
+        function copyToExcel() {
+            let csvContent = "桌號\t總名額\t已登記人數\t剩餘空位\t名單\n";
+            tablesData.forEach(table => {
+                if (!table.attendees) table.attendees = [];
+                const remaining = table.max - table.attendees.length;
+                const names = table.attendees.join(', ');
+                csvContent += `${table.id}\t${table.max}\t${table.attendees.length}\t${remaining}\t${names}\n`;
+            });
+
+            navigator.clipboard.writeText(csvContent).then(() => {
+                alert("📋 總表資料已成功複製到剪貼簿！可以去貼 Excel 囉！");
+            });
+        }
+
+        // 【新增：雙重管理員身分與密碼驗證邏輯】
+        function resetAllDataWithAuth() {
+            const inputEmail = prompt("🔒 請輸入管理員電子信箱：");
+            if (inputEmail === null) return; // 使用者按取消
+
+            if (inputEmail.trim() !== ADMIN_EMAIL) {
+                alert("❌ 電子信箱錯誤！您沒有管理員清除權限。");
+                return;
+            }
+
+            const inputPassword = prompt("🔑 請輸入管理員專屬密碼：");
+            if (inputPassword === null) return;
+
+            if (inputPassword !== ADMIN_PASSWORD) {
+                alert("❌ 密碼錯誤！無法清空雲端資料。");
+                return;
+            }
+
+            if (confirm("⚠️ 最後確認：您確定要強制清空雲端資料庫上全校所有人的選位紀錄嗎？此動作無法復原！")) {
+                const resetData = INITIAL_TABLES.map(t => ({ ...t, attendees: [] }));
+                database.ref('dinner_tables').set(resetData, (error) => {
+                    if (!error) {
+                        alert("✅ 雲端資料庫已成功初始化清空！");
+                    } else {
+                        alert("❌ 雲端清除失敗，請檢查網路連線。");
+                    }
+                });
+            }
+        }
+    </script>
+</body>
+</html>
